@@ -15,7 +15,16 @@ import { join } from 'node:path';
 const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-const STATUS_URL = /^https:\/\/(x\.com|twitter\.com)\/[^/]+\/status\/\d+$/;
+const STATUS_URL = /^https:\/\/(x\.com|twitter\.com)\/(?:[^/]+\/status\/\d+|i\/web\/status\/\d+)(?:[?#].*)?$/;
+
+// A share link can carry a query or fragment after the id, and X also serves
+// the /i/web/status/<id> form; the id is what names the post, so strip the
+// query/fragment before checking, and compare the stripped form so the same
+// post written two ways still counts as one.
+function normalizePostUrl(raw: string): string | null {
+  if (!STATUS_URL.test(raw)) return null;
+  return raw.split(/[?#]/)[0];
+}
 
 const postsPath = join(BOT_DIR, 'POSTS.json');
 let parsed: unknown;
@@ -33,15 +42,20 @@ if (!Array.isArray(posts) || posts.length < 1 || posts.length > 4) {
 }
 const seen = new Set<string>();
 for (const post of posts) {
-  if (typeof post !== 'string' || !STATUS_URL.test(post)) {
+  if (typeof post !== 'string') {
     console.error(`Not a valid X status URL: ${String(post)}`);
     process.exit(1);
   }
-  if (seen.has(post)) {
+  const url = normalizePostUrl(post);
+  if (url === null) {
+    console.error(`Not a valid X status URL: ${post}`);
+    process.exit(1);
+  }
+  if (seen.has(url)) {
     console.error(`Duplicate post in POSTS.json: ${post}`);
     process.exit(1);
   }
-  seen.add(post);
+  seen.add(url);
 }
 
 mkdirSync(OUTPUT_DIR, { recursive: true });
